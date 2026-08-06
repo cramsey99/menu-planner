@@ -231,11 +231,10 @@ label {
     cursor: pointer; font-size: 1rem;
     display: flex; align-items: center; justify-content: center;
 }
-/* Declutter and full-screen recipe view only in the installed home-screen app */
-@media (display-mode: standalone) {
-    .ingredient-row button { display: none; }
-    .ingredient-row .drag-handle { display: none; }
-
+/* Full-screen recipe view on any phone/tablet, browser tab OR installed app.
+   Slides up from the bottom to cover the recipe list when a recipe is opened. */
+/* Narrow viewport (phone/tablet in a browser tab) OR any installed standalone app */
+@media (max-width: 800px), (display-mode: standalone) {
     /* When a recipe is being edited/viewed, take over the screen */
     body.recipe-open #recipe-editor {
         position: fixed;
@@ -246,6 +245,21 @@ label {
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
         padding-bottom: 4rem;
+        /* Larger, easier-to-read text while cooking */
+        font-size: 1.12rem;
+        line-height: 1.5;
+        animation: recipe-slide-up 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+    /* Bump the inputs/textareas inside the recipe view too */
+    body.recipe-open #recipe-editor input,
+    body.recipe-open #recipe-editor textarea,
+    body.recipe-open #recipe-editor select {
+        font-size: 1.05rem;
+    }
+    body.recipe-open #recipe-editor .step-row textarea,
+    body.recipe-open #recipe-editor #recipe-description {
+        font-size: 1.08rem;
+        line-height: 1.5;
     }
     body.recipe-open header,
     body.recipe-open #tab-recipes > .recipes-layout > div:first-child,
@@ -262,6 +276,17 @@ label {
         border-bottom: 1px solid #eee;
     }
     .pwa-back-btn { display: inline-flex !important; }
+}
+
+@keyframes recipe-slide-up {
+    from { transform: translateY(100%); }
+    to   { transform: translateY(0); }
+}
+
+/* Declutter only in the installed home-screen app */
+@media (display-mode: standalone) {
+    .ingredient-row button { display: none; }
+    .ingredient-row .drag-handle { display: none; }
 
     /* Single-line ingredient row in PWA: name shrinks, qty + unit have fixed compact widths */
     body .ingredient-row { flex-wrap: nowrap; }
@@ -907,6 +932,7 @@ function newRecipe() {
     selectedRecipeId = null;
     document.getElementById('recipe-editor').style.display = '';
     document.getElementById('recipe-empty').style.display = 'none';
+    openRecipeHistory();
     document.body.classList.add('recipe-open');
     document.getElementById('editor-title').textContent = 'New Recipe';
     document.getElementById('delete-recipe-btn').style.display = 'none';
@@ -928,6 +954,7 @@ async function selectRecipe(id) {
     const item = await api('/api/menu-items/' + id);
     document.getElementById('recipe-editor').style.display = '';
     document.getElementById('recipe-empty').style.display = 'none';
+    openRecipeHistory();
     document.body.classList.add('recipe-open');
     window.scrollTo(0, 0);
     document.getElementById('editor-title').textContent = 'Edit Recipe';
@@ -947,13 +974,46 @@ async function selectRecipe(id) {
     renderRecipeList();
 }
 
+// True once we've pushed a history entry for an open recipe, so the phone's
+// back gesture / hardware back button closes the recipe instead of leaving the app.
+let recipeHistoryActive = false;
+
+function openRecipeHistory() {
+    if (!recipeHistoryActive) {
+        history.pushState({ recipeOpen: true }, '');
+        recipeHistoryActive = true;
+    }
+}
+
+// Called by the "Back" button and any programmatic close. If a history entry is
+// active, step back through it (which fires popstate -> doCloseRecipe). Otherwise
+// just tear down directly.
 function closeRecipe() {
+    if (recipeHistoryActive) {
+        history.back();
+    } else {
+        doCloseRecipe();
+    }
+}
+
+// Actual teardown of the recipe view. Safe to call directly.
+function doCloseRecipe() {
     selectedRecipeId = null;
     document.getElementById('recipe-editor').style.display = 'none';
     document.getElementById('recipe-empty').style.display = '';
     document.body.classList.remove('recipe-open');
     renderRecipeList();
 }
+
+// Back gesture / hardware back button while a recipe is open.
+window.addEventListener('popstate', () => {
+    if (recipeHistoryActive) {
+        recipeHistoryActive = false;
+        if (document.body.classList.contains('recipe-open')) {
+            doCloseRecipe();
+        }
+    }
+});
 
 function addIngredientRow(data) {
     const row = document.createElement('div');
@@ -1098,9 +1158,13 @@ async function deleteRecipe() {
     if (!confirm('Delete this recipe?')) return;
     await api('/api/menu-items/' + selectedRecipeId, { method: 'DELETE' });
     selectedRecipeId = null;
+    document.body.classList.remove('recipe-open');
+    if (recipeHistoryActive) {
+        recipeHistoryActive = false;
+        history.back();
+    }
     document.getElementById('recipe-editor').style.display = 'none';
     document.getElementById('recipe-empty').style.display = '';
-    document.body.classList.remove('recipe-open');
     await loadRecipes();
 }
 
