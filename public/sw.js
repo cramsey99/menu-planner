@@ -1,4 +1,4 @@
-const CACHE_NAME = 'menu-planner-v1.2.0';
+const CACHE_NAME = 'menu-planner-v1.3.0';
 const PRECACHE = [
     '/',
     '/manifest.json'

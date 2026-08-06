@@ -196,12 +196,20 @@ label {
 .ingredient-row {
     display: flex;
     gap: 0.5rem;
-    align-items: center;
+    align-items: flex-start;
     margin-bottom: 0.4rem;
 }
-.ingredient-row input:nth-of-type(1) { flex: 2; }
-.ingredient-row input:nth-of-type(2) { flex: 0.7; max-width: 80px; }
-.ingredient-row input:nth-of-type(3) { flex: 0.7; max-width: 80px; }
+.ingredient-row .ing-name {
+    flex: 2;
+    min-width: 0;
+    resize: none;
+    overflow: hidden;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.ingredient-row .ing-qty { flex: 0.7; max-width: 80px; }
+.ingredient-row .ing-unit { flex: 0.7; max-width: 80px; }
 .ingredient-row .drag-handle {
     flex-shrink: 0;
     width: 22px;
@@ -212,6 +220,7 @@ label {
     line-height: 1;
     user-select: none;
     touch-action: none;
+    margin-top: 0.7rem;
 }
 .ingredient-row .drag-handle:active { cursor: grabbing; }
 .ingredient-row.dragging {
@@ -230,6 +239,7 @@ label {
     background: #d44; color: #fff;
     cursor: pointer; font-size: 1rem;
     display: flex; align-items: center; justify-content: center;
+    margin-top: 0.25rem;
 }
 /* Full-screen recipe view on any phone/tablet, browser tab OR installed app.
    Slides up from the bottom to cover the recipe list when a recipe is opened. */
@@ -257,6 +267,7 @@ label {
         font-size: 1.05rem;
     }
     body.recipe-open #recipe-editor .step-row textarea,
+    body.recipe-open #recipe-editor .ingredient-row .ing-name,
     body.recipe-open #recipe-editor #recipe-description {
         font-size: 1.08rem;
         line-height: 1.5;
@@ -289,19 +300,16 @@ label {
     .ingredient-row .drag-handle { display: none; }
 
     /* Single-line ingredient row in PWA: name shrinks, qty + unit have fixed compact widths */
-    body .ingredient-row { flex-wrap: nowrap; }
-    body .ingredient-row input:nth-of-type(1) {
-        flex: 1 1 0;
-        min-width: 0;
-        text-overflow: ellipsis;
-    }
-    body .ingredient-row input:nth-of-type(2) {
-        flex: 0 0 60px;
-        max-width: 60px;
-    }
-    body .ingredient-row input:nth-of-type(3) {
+    /* Ingredient name gets the full row width and wraps; qty + unit sit on the line below */
+    body .ingredient-row { flex-wrap: wrap; }
+    body .ingredient-row .ing-name { flex: 1 1 100%; }
+    body .ingredient-row .ing-qty {
         flex: 0 0 70px;
         max-width: 70px;
+    }
+    body .ingredient-row .ing-unit {
+        flex: 0 0 80px;
+        max-width: 80px;
     }
 }
 
@@ -649,7 +657,7 @@ label {
     .form-row > div { flex: 1 !important; }
 
     .ingredient-row { flex-wrap: wrap; }
-    .ingredient-row input:nth-of-type(1) { flex: 1 1 100%; }
+    .ingredient-row .ing-name { flex: 1 1 100%; }
 
     .step-row textarea { min-height: 2.5rem; }
 
@@ -971,6 +979,7 @@ async function selectRecipe(id) {
     (item.steps || []).forEach(step => addStepRow(step));
     if (!item.steps || !item.steps.length) { addStepRow(); }
     autoGrowAllSteps();
+    autoGrowAllIngredients();
     renderRecipeList();
 }
 
@@ -1020,12 +1029,18 @@ function addIngredientRow(data) {
     row.className = 'ingredient-row';
     row.innerHTML = `
         <span class="drag-handle" draggable="true" title="Drag to reorder">⠿</span>
-        <input type="text" placeholder="Ingredient" value="${esc((data && data.name) || '')}">
-        <input type="number" placeholder="Qty" step="any" value="${data && data.quantity != null ? data.quantity : ''}">
-        <input type="text" placeholder="Unit" value="${esc((data && data.unit) || '')}">
+        <textarea class="ing-name" placeholder="Ingredient" rows="1">${esc((data && data.name) || '')}</textarea>
+        <input type="number" class="ing-qty" placeholder="Qty" step="any" value="${data && data.quantity != null ? data.quantity : ''}">
+        <input type="text" class="ing-unit" placeholder="Unit" value="${esc((data && data.unit) || '')}">
         <button onclick="this.parentElement.remove()">×</button>
     `;
     document.getElementById('ingredients-list').appendChild(row);
+    const nameTa = row.querySelector('.ing-name');
+    autoGrow(nameTa);
+    nameTa.addEventListener('input', () => autoGrow(nameTa));
+    nameTa.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); nameTa.blur(); }
+    });
 }
 
 // Drag-to-reorder for ingredient rows (delegated, works for dynamically added rows)
@@ -1108,6 +1123,9 @@ function autoGrow(ta) {
 function autoGrowAllSteps() {
     document.querySelectorAll('#steps-list textarea').forEach(autoGrow);
 }
+function autoGrowAllIngredients() {
+    document.querySelectorAll('#ingredients-list .ing-name').forEach(autoGrow);
+}
 
 function renumberSteps() {
     document.querySelectorAll('#steps-list .step-row').forEach((row, i) => {
@@ -1127,13 +1145,15 @@ async function saveRecipe() {
         steps: []
     };
     document.querySelectorAll('#ingredients-list .ingredient-row').forEach(row => {
-        const inputs = row.querySelectorAll('input');
-        const ingName = inputs[0].value.trim();
+        const nameEl = row.querySelector('.ing-name');
+        const qtyEl = row.querySelector('.ing-qty');
+        const unitEl = row.querySelector('.ing-unit');
+        const ingName = nameEl.value.trim();
         if (ingName) {
             body.ingredients.push({
                 name: ingName,
-                quantity: inputs[1].value ? parseFloat(inputs[1].value) : null,
-                unit: inputs[2].value.trim()
+                quantity: qtyEl.value ? parseFloat(qtyEl.value) : null,
+                unit: unitEl.value.trim()
             });
         }
     });
