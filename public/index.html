@@ -531,6 +531,98 @@ label {
     white-space: nowrap;
 }
 
+/* ── PIN gate ── */
+#pin-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    background: var(--bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+}
+#pin-gate.pin-hidden { display: none; }
+#pin-gate.pin-unlocking {
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    pointer-events: none;
+}
+.pin-card {
+    width: 100%;
+    max-width: 320px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    padding: 1.75rem 1.5rem 1.5rem;
+    text-align: center;
+}
+.pin-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 0.35rem;
+}
+.pin-sub {
+    font-size: 0.85rem;
+    color: var(--ink-muted);
+    margin-bottom: 1.25rem;
+}
+.pin-dots {
+    display: flex;
+    justify-content: center;
+    gap: 0.9rem;
+    margin-bottom: 0.5rem;
+}
+.pin-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    background: transparent;
+    transition: background 0.12s, transform 0.12s;
+}
+.pin-dot.filled {
+    background: var(--accent);
+    transform: scale(1.05);
+}
+.pin-msg {
+    min-height: 1.2rem;
+    font-size: 0.82rem;
+    color: #c0392b;
+    margin: 0.5rem 0 1rem;
+}
+#pin-gate.pin-error .pin-dots { animation: pin-shake 0.4s; }
+@keyframes pin-shake {
+    0%, 100% { transform: translateX(0); }
+    20%, 60% { transform: translateX(-8px); }
+    40%, 80% { transform: translateX(8px); }
+}
+.pin-pad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.6rem;
+}
+.pin-key {
+    font-family: inherit;
+    font-size: 1.3rem;
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.85rem 0;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.1s, transform 0.05s;
+}
+.pin-key:active { background: var(--accent-light); transform: scale(0.96); }
+.pin-key.pin-key-word { font-size: 0.9rem; font-weight: 600; color: var(--ink-muted); }
+.pin-key-blank { background: transparent; border: none; cursor: default; }
+.pin-key-blank:active { background: transparent; transform: none; }
+
 /* ── Modal ── */
 .modal-overlay {
     display: none;
@@ -693,6 +785,107 @@ label {
 </style>
 </head>
 <body>
+
+<div id="pin-gate" role="dialog" aria-label="Enter PIN to continue" aria-modal="true">
+    <div class="pin-card">
+        <div class="pin-title">Menu Planner</div>
+        <div class="pin-sub">Enter your PIN to continue</div>
+        <div class="pin-dots">
+            <span class="pin-dot"></span>
+            <span class="pin-dot"></span>
+            <span class="pin-dot"></span>
+            <span class="pin-dot"></span>
+        </div>
+        <div class="pin-msg" id="pin-msg"></div>
+        <div class="pin-pad">
+            <button type="button" class="pin-key" data-d="1">1</button>
+            <button type="button" class="pin-key" data-d="2">2</button>
+            <button type="button" class="pin-key" data-d="3">3</button>
+            <button type="button" class="pin-key" data-d="4">4</button>
+            <button type="button" class="pin-key" data-d="5">5</button>
+            <button type="button" class="pin-key" data-d="6">6</button>
+            <button type="button" class="pin-key" data-d="7">7</button>
+            <button type="button" class="pin-key" data-d="8">8</button>
+            <button type="button" class="pin-key" data-d="9">9</button>
+            <button type="button" class="pin-key pin-key-word" data-action="clear">Clear</button>
+            <button type="button" class="pin-key" data-d="0">0</button>
+            <button type="button" class="pin-key pin-key-word" data-action="del">Delete</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var APP_PIN = '3246';
+    var SESSION_KEY = 'mp_pin_ok';
+    var gate = document.getElementById('pin-gate');
+
+    // Already unlocked this session? Hide immediately, no flash.
+    try {
+        if (sessionStorage.getItem(SESSION_KEY) === '1') {
+            gate.classList.add('pin-hidden');
+            return;
+        }
+    } catch (e) { /* storage unavailable - fall through and show the gate */ }
+
+    var entered = '';
+    var dots = gate.querySelectorAll('.pin-dot');
+    var msg = document.getElementById('pin-msg');
+    var locked = false; // brief lock during the wrong-PIN animation
+
+    function render() {
+        for (var i = 0; i < dots.length; i++) {
+            dots[i].classList.toggle('filled', i < entered.length);
+        }
+    }
+
+    function unlock() {
+        try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
+        gate.classList.add('pin-unlocking');
+        setTimeout(function () { gate.classList.add('pin-hidden'); }, 260);
+    }
+
+    function wrong() {
+        locked = true;
+        msg.textContent = 'Wrong PIN, try again';
+        gate.classList.add('pin-error');
+        setTimeout(function () {
+            gate.classList.remove('pin-error');
+            entered = '';
+            render();
+            locked = false;
+        }, 450);
+    }
+
+    function press(d) {
+        if (locked || entered.length >= 4) return;
+        entered += d;
+        msg.textContent = '';
+        render();
+        if (entered.length === 4) {
+            if (entered === APP_PIN) unlock();
+            else wrong();
+        }
+    }
+
+    gate.addEventListener('click', function (e) {
+        var btn = e.target.closest('.pin-key');
+        if (!btn) return;
+        var action = btn.getAttribute('data-action');
+        if (action === 'clear') { if (!locked) { entered = ''; msg.textContent = ''; render(); } return; }
+        if (action === 'del') { if (!locked) { entered = entered.slice(0, -1); msg.textContent = ''; render(); } return; }
+        var d = btn.getAttribute('data-d');
+        if (d) press(d);
+    });
+
+    // Allow physical keyboard entry too (desktop convenience)
+    document.addEventListener('keydown', function (e) {
+        if (gate.classList.contains('pin-hidden')) return;
+        if (e.key >= '0' && e.key <= '9') { press(e.key); }
+        else if (e.key === 'Backspace') { if (!locked) { entered = entered.slice(0, -1); msg.textContent = ''; render(); } }
+    });
+})();
+</script>
 
 <header>
     <h1>Ramsey <span>Menu Planner</span></h1>
