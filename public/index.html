@@ -264,15 +264,15 @@ label {
     text-indent: -1.25rem;
     line-height: 1.4;
     border-bottom: 1px solid var(--surface-alt);
-    cursor: pointer;
     overflow-wrap: anywhere;
-    -webkit-tap-highlight-color: transparent;
 }
-.rv-ing[aria-checked="true"] { text-decoration: line-through; color: var(--ink-light); }
-.rv-steps { list-style: none; }
-.rv-steps li { display: flex; gap: 0.6rem; padding: 0.45rem 0; line-height: 1.5; }
-.rv-steps .rv-num { flex: 0 0 auto; min-width: 1.3em; font-weight: 700; color: var(--accent); }
-.rv-steps .rv-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Ingredients and steps: tap to cross off */
+.rv-check { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.rv-check[aria-checked="true"],
+.rv-check[aria-checked="true"] .rv-num { text-decoration: line-through; color: var(--ink-light); }
+.rv-step { display: flex; gap: 0.6rem; padding: 0.45rem 0; line-height: 1.5; }
+.rv-step .rv-num { flex: 0 0 auto; min-width: 1.3em; font-weight: 700; color: var(--accent); }
+.rv-step .rv-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rv-none { color: var(--ink-muted); }
 
 /* Narrow viewport (phone/tablet in a browser tab) OR any installed standalone app */
@@ -1249,10 +1249,10 @@ function renderRecipeView(item) {
         // Non-breaking spaces keep "1 1/2 TBSP" together when the line wraps
         const amount = [fmtQty(ing.quantity), fmtUnit(ing.unit || '')]
             .filter(Boolean).join(' ').replace(/ /g, '\u00a0');
-        return `<div class="rv-ing" role="checkbox" aria-checked="false" tabindex="0">${amount ? `<strong>${esc(amount)}</strong> ` : ''}${esc(ing.name)}</div>`;
+        return `<div class="rv-ing rv-check" role="checkbox" aria-checked="false" tabindex="0">${amount ? `<strong>${esc(amount)}</strong> ` : ''}${esc(ing.name)}</div>`;
     }).join('');
     const steps = (item.steps || []).map((s, i) =>
-        `<li><span class="rv-num">${i + 1}.</span><span class="rv-text">${esc(s.instruction)}</span></li>`
+        `<div class="rv-step rv-check" role="checkbox" aria-checked="false" tabindex="0"><span class="rv-num">${i + 1}.</span><span class="rv-text">${esc(s.instruction)}</span></div>`
     ).join('');
     document.getElementById('recipe-view').innerHTML = `
         <div class="rv-name">${esc(item.name)}</div>
@@ -1261,20 +1261,20 @@ function renderRecipeView(item) {
         <h3>Ingredients</h3>
         ${ings || '<p class="rv-none">No ingredients yet.</p>'}
         <h3>Instructions</h3>
-        ${steps ? `<ol class="rv-steps">${steps}</ol>` : '<p class="rv-none">No instructions yet.</p>'}
+        ${steps || '<p class="rv-none">No instructions yet.</p>'}
     `;
 }
 
-// Tap an ingredient to cross it off; tap again to undo. Not saved: resets on reopen.
-(function setupIngredientCrossOff() {
+// Tap an ingredient or step to cross it off; tap again to undo. Not saved: resets on reopen.
+(function setupCrossOff() {
     const view = document.getElementById('recipe-view');
     const toggle = el => el.setAttribute('aria-checked', el.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
     view.addEventListener('click', e => {
-        const el = e.target.closest('.rv-ing');
+        const el = e.target.closest('.rv-check');
         if (el) toggle(el);
     });
     view.addEventListener('keydown', e => {
-        const el = e.target.closest('.rv-ing');
+        const el = e.target.closest('.rv-check');
         if (el && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggle(el); }
     });
 })();
