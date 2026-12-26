@@ -243,6 +243,38 @@ label {
 }
 /* Full-screen recipe view on any phone/tablet, browser tab OR installed app.
    Slides up from the bottom to cover the recipe list when a recipe is opened. */
+/* Recipe panel modes: reading view (.viewing) or edit form */
+#recipe-editor.viewing .edit-only { display: none !important; }
+#recipe-editor:not(.viewing) .view-only { display: none !important; }
+
+.rv-name { font-size: 1.45em; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.rv-meta { color: var(--ink-muted); font-size: 0.9em; margin-top: 0.15rem; }
+.rv-notes { margin-top: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+#recipe-view h3 {
+    font-size: 0.85em;
+    font-weight: 700;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin: 1.25rem 0 0.35rem;
+}
+/* Hanging indent: wrapped text lines up to the right of where the item starts */
+.rv-ing {
+    padding: 0.4rem 0 0.4rem 1.25rem;
+    text-indent: -1.25rem;
+    line-height: 1.4;
+    border-bottom: 1px solid var(--surface-alt);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    -webkit-tap-highlight-color: transparent;
+}
+.rv-ing[aria-checked="true"] { text-decoration: line-through; color: var(--ink-light); }
+.rv-steps { list-style: none; }
+.rv-steps li { display: flex; gap: 0.6rem; padding: 0.45rem 0; line-height: 1.5; }
+.rv-steps .rv-num { flex: 0 0 auto; min-width: 1.3em; font-weight: 700; color: var(--accent); }
+.rv-steps .rv-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-none { color: var(--ink-muted); }
+
 /* Narrow viewport (phone/tablet in a browser tab) OR any installed standalone app */
 @media (max-width: 800px), (display-mode: standalone) {
     /* When a recipe is being edited/viewed, take over the screen */
@@ -935,14 +967,18 @@ label {
             <div class="panel" id="recipe-editor" style="display:none">
                 <div class="flex-between mb-1">
                     <div style="display:flex;align-items:center;gap:0.5rem;">
-                        <button class="btn btn-secondary btn-sm pwa-back-btn" onclick="closeRecipe()" title="Back to recipes" style="display:none">← Back</button>
-                        <h2 id="editor-title">New Recipe</h2>
+                        <button class="btn btn-secondary btn-sm pwa-back-btn view-only" onclick="closeRecipe()" title="Back to recipes" style="display:none">← Back</button>
+                        <h2 id="editor-title" class="edit-only">New Recipe</h2>
                     </div>
                     <div style="display:flex;gap:0.4rem;">
-                        <button class="btn btn-danger btn-sm" id="delete-recipe-btn" onclick="deleteRecipe()" style="display:none">Delete</button>
-                        <button class="btn btn-primary btn-sm" onclick="saveRecipe()">Save</button>
+                        <button class="btn btn-danger btn-sm edit-only" id="delete-recipe-btn" onclick="deleteRecipe()" style="display:none">Delete</button>
+                        <button class="btn btn-secondary btn-sm edit-only" onclick="cancelEdit()">Cancel</button>
+                        <button class="btn btn-primary btn-sm edit-only" onclick="saveRecipe()">Save</button>
+                        <button class="btn btn-primary btn-sm view-only" onclick="editRecipe()">Edit</button>
                     </div>
                 </div>
+                <div id="recipe-view" class="view-only"></div>
+                <div id="recipe-form" class="edit-only">
                 <div class="form-row">
                     <div style="flex:2"><label>Name</label><input type="text" id="recipe-name"></div>
                     <div style="flex:1">
@@ -983,10 +1019,11 @@ label {
                     </div>
                     <div id="steps-list"></div>
                 </div>
+                </div>
             </div>
             <div id="recipe-empty" class="panel empty-state">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/><path d="M8 12h8M12 8v8"/></svg>
-                <p>Select a recipe to edit, or create a new one.</p>
+                <p>Select a recipe to view, or create a new one.</p>
             </div>
         </div>
     </div>
@@ -1131,6 +1168,8 @@ function toggleFilter(btn, value) {
 
 function newRecipe() {
     selectedRecipeId = null;
+    currentRecipe = null;
+    setRecipeMode('edit');
     document.getElementById('recipe-editor').style.display = '';
     document.getElementById('recipe-empty').style.display = 'none';
     openRecipeHistory();
@@ -1150,31 +1189,123 @@ function newRecipe() {
     renderRecipeList();
 }
 
+// The recipe currently open, as last loaded from the server (null for a new one)
+let currentRecipe = null;
+
 async function selectRecipe(id) {
     selectedRecipeId = id;
     const item = await api('/api/menu-items/' + id);
+    currentRecipe = item;
     document.getElementById('recipe-editor').style.display = '';
     document.getElementById('recipe-empty').style.display = 'none';
     openRecipeHistory();
     document.body.classList.add('recipe-open');
     window.scrollTo(0, 0);
+    renderRecipeView(item);
+    fillRecipeForm(item);
+    setRecipeMode('view');
+    keepScreenAwake();
+    renderRecipeList();
+}
+
+// 'view' = plain-text reading view, 'edit' = the form with the text boxes
+function setRecipeMode(mode) {
+    const panel = document.getElementById('recipe-editor');
+    panel.classList.toggle('viewing', mode === 'view');
+    panel.scrollTop = 0;
+}
+
+function editRecipe() {
+    setRecipeMode('edit');
+    // Boxes can only be measured once they are visible
+    autoGrow(document.getElementById('recipe-description'));
+    autoGrowAllSteps();
+    autoGrowAllIngredients();
+}
+
+function cancelEdit() {
+    if (!currentRecipe) { closeRecipe(); return; }
+    fillRecipeForm(currentRecipe);
+    setRecipeMode('view');
+}
+
+function fillRecipeForm(item) {
     document.getElementById('editor-title').textContent = 'Edit Recipe';
     document.getElementById('delete-recipe-btn').style.display = '';
     document.getElementById('recipe-name').value = item.name;
     document.getElementById('recipe-category').value = item.category || 'Main';
     document.getElementById('recipe-easy').checked = !!item.easy;
     document.getElementById('recipe-description').value = item.description || '';
-    autoGrow(document.getElementById('recipe-description'));
     document.getElementById('ingredients-list').innerHTML = '';
     (item.ingredients || []).forEach(ing => addIngredientRow(ing));
     if (!item.ingredients || !item.ingredients.length) { addIngredientRow(); addIngredientRow(); }
     document.getElementById('steps-list').innerHTML = '';
     (item.steps || []).forEach(step => addStepRow(step));
     if (!item.steps || !item.steps.length) { addStepRow(); }
-    autoGrowAllSteps();
-    autoGrowAllIngredients();
-    renderRecipeList();
 }
+
+function renderRecipeView(item) {
+    const ings = (item.ingredients || []).map(ing => {
+        // Non-breaking spaces keep "1 1/2 TBSP" together when the line wraps
+        const amount = [fmtQty(ing.quantity), fmtUnit(ing.unit || '')]
+            .filter(Boolean).join(' ').replace(/ /g, '\u00a0');
+        return `<div class="rv-ing" role="checkbox" aria-checked="false" tabindex="0">${amount ? `<strong>${esc(amount)}</strong> ` : ''}${esc(ing.name)}</div>`;
+    }).join('');
+    const steps = (item.steps || []).map((s, i) =>
+        `<li><span class="rv-num">${i + 1}.</span><span class="rv-text">${esc(s.instruction)}</span></li>`
+    ).join('');
+    document.getElementById('recipe-view').innerHTML = `
+        <div class="rv-name">${esc(item.name)}</div>
+        <div class="rv-meta">${esc(item.category || 'Main')}${item.easy ? ' - Easy' : ''}</div>
+        ${item.description ? `<div class="rv-notes">${esc(item.description)}</div>` : ''}
+        <h3>Ingredients</h3>
+        ${ings || '<p class="rv-none">No ingredients yet.</p>'}
+        <h3>Instructions</h3>
+        ${steps ? `<ol class="rv-steps">${steps}</ol>` : '<p class="rv-none">No instructions yet.</p>'}
+    `;
+}
+
+// Tap an ingredient to cross it off; tap again to undo. Not saved: resets on reopen.
+(function setupIngredientCrossOff() {
+    const view = document.getElementById('recipe-view');
+    const toggle = el => el.setAttribute('aria-checked', el.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+    view.addEventListener('click', e => {
+        const el = e.target.closest('.rv-ing');
+        if (el) toggle(el);
+    });
+    view.addEventListener('keydown', e => {
+        const el = e.target.closest('.rv-ing');
+        if (el && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggle(el); }
+    });
+})();
+
+// Keep the screen on while a recipe fills the screen (phone layout or installed
+// app only, so a recipe left open on a computer does not stop it from sleeping).
+let wakeLock = null;
+
+function shouldStayAwake() {
+    return document.body.classList.contains('recipe-open')
+        && document.visibilityState === 'visible'
+        && window.matchMedia('(max-width: 800px), (display-mode: standalone)').matches;
+}
+
+async function keepScreenAwake() {
+    if (!('wakeLock' in navigator) || wakeLock || !shouldStayAwake()) return;
+    try {
+        const lock = await navigator.wakeLock.request('screen');
+        // The recipe may have closed, or another request won, while we waited
+        if (wakeLock || !shouldStayAwake()) { lock.release(); return; }
+        wakeLock = lock;
+        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+    } catch (e) { /* refused, e.g. low battery: the screen just sleeps as usual */ }
+}
+
+function letScreenSleep() {
+    if (wakeLock) { wakeLock.release(); wakeLock = null; }
+}
+
+// The phone drops the lock whenever the app is hidden, so ask again on return
+document.addEventListener('visibilitychange', keepScreenAwake);
 
 // True once we've pushed a history entry for an open recipe, so the phone's
 // back gesture / hardware back button closes the recipe instead of leaving the app.
@@ -1204,6 +1335,7 @@ function doCloseRecipe() {
     document.getElementById('recipe-editor').style.display = 'none';
     document.getElementById('recipe-empty').style.display = '';
     document.body.classList.remove('recipe-open');
+    letScreenSleep();
     renderRecipeList();
 }
 
@@ -1372,6 +1504,7 @@ async function deleteRecipe() {
     await api('/api/menu-items/' + selectedRecipeId, { method: 'DELETE' });
     selectedRecipeId = null;
     document.body.classList.remove('recipe-open');
+    letScreenSleep();
     if (recipeHistoryActive) {
         recipeHistoryActive = false;
         history.back();
@@ -1703,6 +1836,23 @@ function dateStr(d) {
 function esc(s) {
     if (!s) return '';
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// 0.5 -> "1/2", 1.25 -> "1 1/4". Amounts that are not a common fraction stay decimal.
+function fmtQty(q) {
+    if (q == null || q === '') return '';
+    const n = Number(q);
+    if (!isFinite(n)) return String(q);
+    const fractions = [[0, ''], [1/8, '1/8'], [1/4, '1/4'], [1/3, '1/3'], [3/8, '3/8'], [1/2, '1/2'],
+        [5/8, '5/8'], [2/3, '2/3'], [3/4, '3/4'], [7/8, '7/8'], [1, '']];
+    const whole = Math.floor(n);
+    const hit = fractions.find(f => Math.abs(n - whole - f[0]) < 0.007);
+    if (n > 0 && hit) {
+        const w = whole + (hit[0] === 1 ? 1 : 0);
+        const text = [w || '', hit[1]].filter(Boolean).join(' ');
+        if (text) return text;
+    }
+    return String(Math.round(n * 1000) / 1000);
 }
 
 function fmtUnit(u) {
